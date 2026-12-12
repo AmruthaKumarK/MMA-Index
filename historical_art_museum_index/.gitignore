@@ -5,3 +5,4 @@ venv/
 artworks.db
 .env
 .DS_Store
+"README.md" 
