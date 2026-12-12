@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Historical Art & Museum Index</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <header class="site-header">
+        <div>
+            <p class="eyebrow">A small collection browser</p>
+            <h1>Historical Art Index</h1>
+            <p class="intro">Explore public-domain works from The Metropolitan Museum of Art.</p>
+        </div>
+        <div class="stats" id="stats">Loading collection…</div>
+    </header>
+
+    <main>
+        <section class="search-panel">
+            <form id="search-form">
+                <label class="wide">Search artworks, artists or materials
+                    <input id="q" type="search" placeholder="Try: Van Gogh, vase, silk…">
+                </label>
+                <label>Era
+                    <select id="era">
+                        <option value="">All eras</option>
+                        <option value="ancient">Ancient</option>
+                        <option value="medieval">Medieval</option>
+                        <option value="renaissance">Renaissance</option>
+                        <option value="early-modern">Early modern</option>
+                        <option value="modern">Modern</option>
+                        <option value="contemporary">Contemporary</option>
+                    </select>
+                </label>
+                <label>Cultural origin
+                    <input id="culture" type="text" placeholder="e.g. Japan">
+                </label>
+                <label>Colour keyword
+                    <select id="color">
+                        <option value="">Any / not specified</option>
+                        <option>red</option><option>blue</option><option>green</option>
+                        <option>yellow</option><option>gold</option><option>black</option>
+                        <option>white</option><option>brown</option><option>pink</option>
+                        <option>purple</option><option>orange</option><option>silver</option>
+                        <option>gray</option>
+                    </select>
+                </label>
+                <label>Medium
+                    <input id="medium" type="text" placeholder="e.g. oil on canvas">
+                </label>
+                <div class="actions">
+                    <button type="submit">Search collection</button>
+                    <button type="button" class="secondary" id="clear-button">Clear filters</button>
+                </div>
+            </form>
+            <p class="hint">Colour is a simple keyword estimate from the artwork metadata, not image recognition.</p>
+        </section>
+
+        <div class="results-heading">
+            <h2>Collection results</h2>
+            <p id="result-count">Run an import first, then search your local collection.</p>
+        </div>
+        <section id="results" class="art-grid" aria-live="polite"></section>
+    </main>
+
+    <footer>
+        Data from <a href="https://www.metmuseum.org/" target="_blank" rel="noreferrer">The Metropolitan Museum of Art</a>.
+        Open-access records are marked public domain by the museum.
+    </footer>
+
+    <script>
+        const form = document.getElementById("search-form");
+        const results = document.getElementById("results");
+        const count = document.getElementById("result-count");
+        const stats = document.getElementById("stats");
+
+        async function loadStats() {
+            try {
+                const response = await fetch("/api/stats");
+                const data = await response.json();
+                stats.textContent = `${data.artworks} artworks · ${data.cultures} cultural origins`;
+            } catch {
+                stats.textContent = "Collection stats unavailable";
+            }
+        }
+
+        function makeText(tag, className, value) {
+            const element = document.createElement(tag);
+            if (className) element.className = className;
+            element.textContent = value || "";
+            return element;
+        }
+
+        function artworkCard(item) {
+            const card = document.createElement("article");
+            card.className = "art-card";
+
+            if (item.image_url) {
+                const image = document.createElement("img");
+                image.src = item.image_url;
+                image.alt = item.title;
+                image.loading = "lazy";
+                card.appendChild(image);
+            } else {
+                card.appendChild(makeText("div", "image-placeholder", "Image not available"));
+            }
+
+            const content = document.createElement("div");
+            content.className = "card-content";
+            content.appendChild(makeText("h3", "", item.title));
+            content.appendChild(makeText("p", "artist", item.artist));
+            content.appendChild(makeText("p", "metadata", [item.object_date, item.culture].filter(Boolean).join(" · ")));
+            content.appendChild(makeText("p", "small", item.medium));
+            content.appendChild(makeText("p", "small", `Period: ${item.period || "Not recorded"}`));
+            content.appendChild(makeText("p", "small", `Artist bio: ${item.artist_bio || "Not recorded"}`));
+
+            const link = document.createElement("a");
+            link.href = item.object_url;
+            link.target = "_blank";
+            link.rel = "noreferrer";
+            link.textContent = "View on The Met ↗";
+            content.appendChild(link);
+            card.appendChild(content);
+            return card;
+        }
+
+        async function searchCollection(event) {
+            if (event) event.preventDefault();
+            results.replaceChildren(makeText("p", "status", "Searching your local database…"));
+
+            const params = new URLSearchParams();
+            ["q", "era", "culture", "color", "medium"].forEach((id) => {
+                const value = document.getElementById(id).value.trim();
+                if (value) params.set(id, value);
+            });
+
+            try {
+                const response = await fetch(`/api/artworks?${params.toString()}`);
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.error || "Search failed");
+
+                results.replaceChildren();
+                count.textContent = `${data.total} matching artwork${data.total === 1 ? "" : "s"}`;
+                if (data.results.length === 0) {
+                    results.appendChild(makeText("p", "status", "No matches. Try fewer filters or import more records."));
+                    return;
+                }
+                data.results.forEach((item) => results.appendChild(artworkCard(item)));
+            } catch (error) {
+                results.replaceChildren(makeText("p", "status", error.message));
+                count.textContent = "Could not load results";
+            }
+        }
+
+        form.addEventListener("submit", searchCollection);
+        document.getElementById("clear-button").addEventListener("click", () => {
+            form.reset();
+            searchCollection();
+        });
+
+        loadStats();
+        searchCollection();
+    </script>
+</body>
+</html>
